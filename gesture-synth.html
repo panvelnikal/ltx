@@ -140,15 +140,16 @@
     display:flex;
     flex-direction:column;
     align-items:center;
-    justify-content:center;
-    gap:22px;
+    justify-content:flex-start;
+    gap:18px;
     z-index:20;
     background:
       radial-gradient(60% 50% at 50% 45%, rgba(53,240,255,0.08), transparent 70%),
       rgba(4,6,10,0.86);
     backdrop-filter:blur(3px);
     text-align:center;
-    padding:24px;
+    padding:7vh 24px 32px;
+    overflow-y:auto;
   }
   #startOverlay h1{
     font-family:var(--font-display);
@@ -168,30 +169,99 @@
     line-height:1.55;
     color:var(--text-dim);
   }
-  #startOverlay .legend{
-    display:flex;
-    gap:22px;
-    flex-wrap:wrap;
-    justify-content:center;
-    max-width:640px;
-    margin-top:4px;
+  .tutorial-label{
+    font-family:var(--font-mono);
+    font-size:10.5px;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:var(--text-faint);
+    margin-top:2px;
   }
-  #startOverlay .legend div{
+
+  .tutorial{
+    display:grid;
+    grid-template-columns:repeat(3, minmax(150px,1fr));
+    gap:14px;
+    width:100%;
+    max-width:600px;
+  }
+  @media (max-width:640px){
+    .tutorial{ grid-template-columns:1fr; max-width:280px; }
+  }
+
+  .tut-card{
     display:flex;
     flex-direction:column;
     align-items:center;
-    gap:4px;
-    font-family:var(--font-mono);
-    font-size:11px;
-    color:var(--text-faint);
-    letter-spacing:.04em;
-    width:130px;
+    gap:6px;
+    padding:14px 10px 16px;
+    background:rgba(10,16,26,0.55);
+    border:1px solid var(--line);
+    border-radius:12px;
   }
-  #startOverlay .legend b{
+  .tut-icon{
+    width:76px;
+    height:76px;
+    overflow:visible;
+  }
+  .tut-icon line{ stroke-linecap:round; }
+  .tut-card h3{
+    margin:2px 0 0;
     font-family:var(--font-ui);
-    color:var(--text-dim);
-    font-size:13px;
-    font-weight:600;
+    font-weight:700;
+    font-size:13.5px;
+    color:var(--text);
+    letter-spacing:.01em;
+  }
+  .tut-card p{
+    margin:0;
+    font-family:var(--font-mono);
+    font-size:10px;
+    line-height:1.5;
+    color:var(--text-faint);
+    letter-spacing:.02em;
+  }
+
+  .rig-x{ animation:slideX 2.6s ease-in-out infinite; }
+  @keyframes slideX{
+    0%,100%{ transform:translateX(-13px); }
+    50%{ transform:translateX(13px); }
+  }
+  .rig-y{ animation:slideY 2.6s ease-in-out infinite; }
+  @keyframes slideY{
+    0%,100%{ transform:translateY(9px); }
+    50%{ transform:translateY(-9px); }
+  }
+
+  .tip-thumb{ animation:pinchThumb 2.6s ease-in-out infinite; }
+  @keyframes pinchThumb{
+    0%,40%,100%{ transform:translate(0,0); }
+    50%{ transform:translate(0,-15px); }
+    60%{ transform:translate(0,0); }
+  }
+  .tip-index{ animation:pinchIndex 2.6s ease-in-out infinite; }
+  @keyframes pinchIndex{
+    0%,40%,100%{ transform:translate(0,0); }
+    50%{ transform:translate(0,8px); }
+    60%{ transform:translate(0,0); }
+  }
+  .pinch-tip{ animation:tipFlash 2.6s ease-in-out infinite; }
+  @keyframes tipFlash{
+    0%,40%,100%{ fill:var(--cyan); }
+    50%{ fill:var(--amber); }
+    60%{ fill:var(--cyan); }
+  }
+  .pinch-glow{ animation:pinchPing 2.6s ease-in-out infinite; }
+  @keyframes pinchPing{
+    0%,40%,100%{ opacity:0; }
+    50%{ opacity:.85; }
+    60%{ opacity:0; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .rig-x, .rig-y, .tip-thumb, .tip-index, .pinch-tip, .pinch-glow{
+      animation:none !important;
+    }
   }
 
   button#startBtn{
@@ -449,11 +519,87 @@
   <div id="startOverlay">
     <h1>GESTURE<span>SYNTH</span></h1>
     <p class="sub">A hand-tracked synthesizer. Your webcam and MediaPipe Hands read finger position in real time and drive a polyphonic Web Audio synth entirely in-browser &mdash; nothing is recorded or sent anywhere.</p>
-    <div class="legend">
-      <div><b>X position</b>left / right<span>&rarr; pitch / scale note</span></div>
-      <div><b>Y position</b>up / down<span>&rarr; filter cutoff + volume</span></div>
-      <div><b>Pinch</b>thumb &harr; index<span>&rarr; note on / off</span></div>
+
+    <div class="tutorial-label">How your hand controls it</div>
+    <div class="tutorial">
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <line x1="8" y1="95" x2="92" y2="95" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 4"/>
+          <path d="M12 95 l7 -4.5 v9 z" fill="var(--cyan-dim)"/>
+          <path d="M88 95 l-7 -4.5 v9 z" fill="var(--cyan-dim)"/>
+          <g class="rig-x">
+            <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="27" y2="48" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="36" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+            <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+            <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+            <circle cx="27" cy="48" r="4" fill="#e6f6ff"/>
+            <circle cx="36" cy="18" r="4" fill="#e6f6ff"/>
+            <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+            <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+            <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          </g>
+        </svg>
+        <h3>Slide left &harr; right</h3>
+        <p>Sets the note along a pentatonic scale.</p>
+      </div>
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <line x1="92" y1="8" x2="92" y2="92" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 4"/>
+          <path d="M92 12 l-4.5 7 h9 z" fill="var(--cyan-dim)"/>
+          <path d="M92 88 l-4.5 -7 h9 z" fill="var(--cyan-dim)"/>
+          <g class="rig-y">
+            <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="27" y2="48" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="36" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+            <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+            <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+            <circle cx="27" cy="48" r="3" fill="var(--cyan)"/>
+            <circle cx="36" cy="18" r="4" fill="#e6f6ff"/>
+            <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+            <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+            <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          </g>
+        </svg>
+        <h3>Raise &uarr; lower hand</h3>
+        <p>Opens the filter and sets volume.</p>
+      </div>
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="pinch-glow" cx="35" cy="27" r="7" fill="var(--amber)"/>
+          <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+          <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+          <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+          <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+          <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+          <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          <line x1="50" y1="62" x2="34" y2="42" stroke="var(--cyan)" stroke-width="2"/>
+          <g class="tip-thumb">
+            <circle class="pinch-tip" cx="34" cy="42" r="4.5"/>
+          </g>
+          <line x1="50" y1="62" x2="36" y2="20" stroke="var(--cyan)" stroke-width="2"/>
+          <g class="tip-index">
+            <circle class="pinch-tip" cx="36" cy="20" r="4.5"/>
+          </g>
+        </svg>
+        <h3>Pinch thumb + index</h3>
+        <p>Plays the note &mdash; release to let it go.</p>
+      </div>
+
     </div>
+
     <button id="startBtn">Start Camera &amp; Audio</button>
     <div id="startError"></div>
   </div>
