@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Chord Synth</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<!-- MediaPipe Hands + camera utility, loaded from jsDelivr -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+<style>
+  :root{
+    --bg:            #05070b;
+    --panel:         rgba(12,18,30,0.72);
+    --panel-border:  rgba(90,220,255,0.22);
+    --line:          rgba(140,190,220,0.14);
+    --cyan:          #35f0ff;
+    --cyan-dim:      #1a8fa3;
+    --magenta:       #ff3fc0;
+    --text:          #e6f6ff;
+    --text-dim:      #7f9cb3;
+    --text-faint:    #4a5f72;
+    --danger:        #ff5c5c;
+    --good:          #58ffb0;
+    --font-display:  'Orbitron', 'Segoe UI', sans-serif;
+    --font-ui:       'Rajdhani', 'Segoe UI', sans-serif;
+    --font-mono:     'JetBrains Mono', ui-monospace, monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; width:100%; height:100%; background:var(--bg); color:var(--text); overflow:hidden; font-family:var(--font-ui); }
+
+  #app{ position:relative; width:100vw; height:100vh;
+    background: radial-gradient(120% 90% at 50% -10%, #0d1a26 0%, var(--bg) 55%), var(--bg); }
+
+  canvas#stage{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+  video#cam{ position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+
+  header{ position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between; padding:16px 24px; pointer-events:none; z-index:5; }
+  .brand{ display:flex; align-items:baseline; gap:10px; text-shadow:0 0 18px rgba(53,240,255,0.45); }
+  .brand .mark{ font-family:var(--font-display); font-weight:800; font-size:clamp(17px,2.3vw,24px); letter-spacing:0.13em; color:var(--text); }
+  .brand .mark span{ color:var(--cyan); }
+  .brand .tag{ font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.12em; color:var(--text-faint); text-transform:uppercase; }
+
+  .status-pill{ display:flex; align-items:center; gap:8px; padding:6px 13px; border-radius:999px; background:var(--panel); border:1px solid var(--panel-border);
+    font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.08em; color:var(--text-dim); text-transform:uppercase; backdrop-filter:blur(6px); pointer-events:auto; }
+  .status-pill .dot{ width:8px; height:8px; border-radius:50%; background:var(--text-faint); transition:background .3s, box-shadow .3s; }
+  .status-pill.live .dot{ background:var(--good); box-shadow:0 0 10px var(--good); animation:pulse 1.6s ease-in-out infinite; }
+  .status-pill.err .dot{ background:var(--danger); box-shadow:0 0 10px var(--danger); }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.45;} }
+
+  #readouts{ position:absolute; top:66px; right:22px; display:flex; flex-direction:column; gap:6px; z-index:5; pointer-events:none; align-items:flex-end; }
+  .chord-line{ display:flex; align-items:center; gap:7px; padding:6px 12px; border-radius:999px; background:var(--panel); border:1px solid var(--panel-border);
+    font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); backdrop-filter:blur(6px);
+    opacity:0; transform:translateX(6px); transition:opacity .18s ease, transform .18s ease, color .15s ease; }
+  .chord-line.on{ opacity:1; transform:translateX(0); }
+  .chord-line.gated{ color:var(--text); }
+  .chord-line .hdot{ width:8px; height:8px; border-radius:50%; flex:none; }
+  .chord-line.gated .hdot{ box-shadow:0 0 8px currentColor; }
+  .chord-line .cname{ font-weight:600; min-width:70px; text-align:left; }
+
+  #hint{ position:absolute; left:20px; bottom:90px; z-index:5; font-family:var(--font-mono); font-size:10.5px; color:var(--text-faint); max-width:280px; line-height:1.55;
+    pointer-events:none; opacity:0; transition:opacity .4s ease; }
+  #hint.show{ opacity:1; }
+
+  #startOverlay{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:14px; z-index:20;
+    background: radial-gradient(60% 50% at 50% 45%, rgba(53,240,255,0.08), transparent 70%), rgba(4,6,10,0.86);
+    backdrop-filter:blur(3px); text-align:center; padding:6vh 24px 32px; overflow-y:auto; }
+  #startOverlay h1{ font-family:var(--font-display); font-weight:800; font-size:clamp(24px,4.6vw,40px); letter-spacing:0.08em; margin:0; color:var(--text); text-wrap:balance;
+    text-shadow:0 0 30px rgba(53,240,255,0.35); }
+  #startOverlay h1 span{ color:var(--cyan); }
+  #startOverlay p.sub{ max-width:500px; margin:0; font-size:15px; line-height:1.5; color:var(--text-dim); }
+
+  .tutorial-label{ font-family:var(--font-mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--text-faint); margin-top:4px; }
+  .tutorial{ display:grid; grid-template-columns:repeat(3, minmax(140px,1fr)); gap:12px; width:100%; max-width:580px; }
+  @media (max-width:640px){ .tutorial{ grid-template-columns:1fr; max-width:270px; } }
+  .tut-card{ display:flex; flex-direction:column; align-items:center; gap:5px; padding:12px 10px 14px; background:rgba(10,16,26,0.55); border:1px solid var(--line); border-radius:12px; }
+  .tut-icon{ width:70px; height:70px; overflow:visible; }
+  .tut-icon line{ stroke-linecap:round; }
+  .tut-card h3{ margin:2px 0 0; font-family:var(--font-ui); font-weight:700; font-size:13px; color:var(--text); }
+  .tut-card p{ margin:0; font-family:var(--font-mono); font-size:9.5px; line-height:1.45; color:var(--text-faint); }
+
+  .quality-strip{ display:flex; gap:6px; flex-wrap:wrap; justify-content:center; max-width:580px; }
+  .quality-chip{ display:flex; align-items:center; gap:5px; padding:5px 10px; border:1px solid var(--line); border-radius:999px; font-family:var(--font-mono); font-size:10px; color:var(--text-dim); background:rgba(255,255,255,0.02); }
+  .quality-chip .dot{ width:7px; height:7px; border-radius:50%; box-shadow:0 0 6px currentColor; }
+  .micro{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-faint); max-width:480px; line-height:1.6; margin:0; }
+
+  button#startBtn{ appearance:none; border:1px solid var(--cyan); background:linear-gradient(180deg, rgba(53,240,255,0.16), rgba(53,240,255,0.04));
+    color:var(--text); font-family:var(--font-display); font-weight:700; font-size:15px; letter-spacing:0.09em; text-transform:uppercase;
+    padding:15px 32px; border-radius:10px; cursor:pointer; box-shadow:0 0 24px rgba(53,240,255,0.22), inset 0 0 12px rgba(53,240,255,0.08);
+    transition:transform .15s ease, box-shadow .15s ease; margin-top:4px; }
+  button#startBtn:hover{ transform:translateY(-1px); box-shadow:0 0 34px rgba(53,240,255,0.4), inset 0 0 16px rgba(53,240,255,0.14); }
+  button#startBtn:active{ transform:translateY(0); }
+  button#startBtn:disabled{ opacity:.55; cursor:progress; box-shadow:none; }
+  button#startBtn:focus-visible{ outline:2px solid var(--cyan); outline-offset:3px; }
+  #startError{ font-family:var(--font-mono); font-size:12px; color:var(--danger); max-width:520px; line-height:1.5; min-height:1em; }
+
+  .rig-x{ animation:slideX 2.6s ease-in-out infinite; }
+  @keyframes slideX{ 0%,100%{ transform:translateX(-13px); } 50%{ transform:translateX(13px); } }
+  .rig-y{ animation:slideY 2.6s ease-in-out infinite; }
+  @keyframes slideY{ 0%,100%{ transform:translateY(9px); } 50%{ transform:translateY(-9px); } }
+  .tip-thumb{ animation:pinchThumb 2.6s ease-in-out infinite; }
+  @keyframes pinchThumb{ 0%,40%,100%{ transform:translate(0,0); } 50%{ transform:translate(0,-15px); } 60%{ transform:translate(0,0); } }
+  .tip-index{ animation:pinchIndex 2.6s ease-in-out infinite; }
+  @keyframes pinchIndex{ 0%,40%,100%{ transform:translate(0,0); } 50%{ transform:translate(0,8px); } 60%{ transform:translate(0,0); } }
+  .pinch-tip{ animation:tipFlash 2.6s ease-in-out infinite; }
+  @keyframes tipFlash{ 0%,40%,100%{ fill:var(--cyan); } 50%{ fill:#ffb54d; } 60%{ fill:var(--cyan); } }
+  .pinch-glow{ animation:pinchPing 2.6s ease-in-out infinite; }
+  @keyframes pinchPing{ 0%,40%,100%{ opacity:0; } 50%{ opacity:.85; } 60%{ opacity:0; } }
+  @media (prefers-reduced-motion: reduce){
+    .rig-x, .rig-y, .tip-thumb, .tip-index, .pinch-tip, .pinch-glow{ animation:none !important; }
+  }
+
+  #dock{ position:absolute; left:0; right:0; bottom:0; display:flex; justify-content:center; padding:14px 16px 18px; z-index:6; pointer-events:none; }
+  #dock .panel{ pointer-events:auto; display:flex; align-items:center; gap:18px; flex-wrap:wrap; justify-content:center;
+    background:var(--panel); border:1px solid var(--panel-border); border-radius:14px; padding:11px 18px; backdrop-filter:blur(8px); box-shadow:0 10px 40px rgba(0,0,0,0.45); }
+  .ctrl{ display:flex; flex-direction:column; gap:4px; min-width:92px; }
+  .ctrl label{ font-family:var(--font-mono); font-size:9.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-faint); }
+  .ctrl select, .ctrl input[type=range]{ accent-color:var(--cyan); }
+  .ctrl select{ background:#0a1018; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 6px; font-family:var(--font-ui); font-size:13px; }
+  .ctrl output{ font-family:var(--font-mono); font-size:10.5px; color:var(--cyan-dim); }
+  .divider{ width:1px; align-self:stretch; background:var(--line); }
+  #stopBtn{ appearance:none; border:1px solid rgba(255,63,192,0.5); background:rgba(255,63,192,0.08); color:var(--magenta);
+    font-family:var(--font-ui); font-weight:600; font-size:13px; padding:9px 16px; border-radius:8px; cursor:pointer; }
+  #stopBtn:hover{ background:rgba(255,63,192,0.16); }
+  #stopBtn:focus-visible{ outline:2px solid var(--magenta); outline-offset:2px; }
+
+  ::selection{ background:rgba(53,240,255,0.3); }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="stage"></canvas>
+  <video id="cam" playsinline muted></video>
+
+  <header>
+    <div class="brand">
+      <div>
+        <div class="mark">CHORD<span>SYNTH</span></div>
+        <div class="tag">gestural chord instrument</div>
+      </div>
+    </div>
+    <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">idle</span></div>
+  </header>
+
+  <div id="readouts">
+    <div class="chord-line" id="lineLeft"><span class="hdot" style="background:var(--cyan)"></span>Left <span class="cname">&ndash;</span></div>
+    <div class="chord-line" id="lineRight"><span class="hdot" style="background:var(--magenta)"></span>Right <span class="cname">&ndash;</span></div>
+  </div>
+
+  <div id="hint">Move to a cell, pinch to play. Drag while holding to glide between chords.</div>
+
+  <div id="dock">
+    <div class="panel">
+      <div class="ctrl">
+        <label for="octaveSel">Octave</label>
+        <select id="octaveSel">
+          <option value="-1">&minus;1</option>
+          <option value="0" selected>0</option>
+          <option value="1">+1</option>
+        </select>
+      </div>
+      <div class="divider"></div>
+      <div class="ctrl">
+        <label for="reverbRange">Reverb <output id="reverbOut">28%</output></label>
+        <input type="range" id="reverbRange" min="0" max="0.6" step="0.01" value="0.28" />
+      </div>
+      <div class="ctrl">
+        <label for="volRange">Master Vol <output id="volOut">80%</output></label>
+        <input type="range" id="volRange" min="0" max="1" step="0.01" value="0.8" />
+      </div>
+      <div class="divider"></div>
+      <button id="stopBtn">Stop</button>
+    </div>
+  </div>
+
+  <div id="startOverlay">
+    <h1>CHORD<span>SYNTH</span></h1>
+    <p class="sub">A hand-tracked chord instrument. Left/right picks the root note, up/down picks the chord type, pinch to play &mdash; 12 roots &times; 8 qualities, 96 chords, laid out on screen so you always see what you're about to play.</p>
+
+    <div class="tutorial-label">How your hand controls it</div>
+    <div class="tutorial">
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <line x1="8" y1="95" x2="92" y2="95" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 4"/>
+          <path d="M12 95 l7 -4.5 v9 z" fill="var(--cyan-dim)"/>
+          <path d="M88 95 l-7 -4.5 v9 z" fill="var(--cyan-dim)"/>
+          <g class="rig-x">
+            <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="27" y2="48" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="36" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+            <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+            <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+            <circle cx="27" cy="48" r="4" fill="#e6f6ff"/>
+            <circle cx="36" cy="18" r="4" fill="#e6f6ff"/>
+            <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+            <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+            <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          </g>
+        </svg>
+        <h3>Slide left &harr; right</h3>
+        <p>Picks the root note, C through B.</p>
+      </div>
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <line x1="92" y1="8" x2="92" y2="92" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 4"/>
+          <path d="M92 12 l-4.5 7 h9 z" fill="var(--cyan-dim)"/>
+          <path d="M92 88 l-4.5 -7 h9 z" fill="var(--cyan-dim)"/>
+          <g class="rig-y">
+            <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="27" y2="48" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="36" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+            <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+            <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+            <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+            <circle cx="27" cy="48" r="3" fill="var(--cyan)"/>
+            <circle cx="36" cy="18" r="4" fill="#e6f6ff"/>
+            <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+            <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+            <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          </g>
+        </svg>
+        <h3>Raise &uarr; lower hand</h3>
+        <p>Picks the chord type &mdash; bright on top, tense below.</p>
+      </div>
+
+      <div class="tut-card">
+        <svg class="tut-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="pinch-glow" cx="35" cy="27" r="7" fill="#ffb54d"/>
+          <line x1="50" y1="90" x2="50" y2="62" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="50" y2="12" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="64" y2="18" stroke="var(--cyan)" stroke-width="2"/>
+          <line x1="50" y1="62" x2="75" y2="32" stroke="var(--cyan)" stroke-width="2"/>
+          <circle cx="50" cy="90" r="3" fill="var(--cyan)"/>
+          <circle cx="50" cy="62" r="3.5" fill="var(--cyan)"/>
+          <circle cx="50" cy="12" r="3" fill="var(--cyan)"/>
+          <circle cx="64" cy="18" r="3" fill="var(--cyan)"/>
+          <circle cx="75" cy="32" r="3" fill="var(--cyan)"/>
+          <line x1="50" y1="62" x2="34" y2="42" stroke="var(--cyan)" stroke-width="2"/>
+          <g class="tip-thumb"><circle class="pinch-tip" cx="34" cy="42" r="4.5"/></g>
+          <line x1="50" y1="62" x2="36" y2="20" stroke="var(--cyan)" stroke-width="2"/>
+          <g class="tip-index"><circle class="pinch-tip" cx="36" cy="20" r="4.5"/></g>
+        </svg>
+        <h3>Pinch thumb + index</h3>
+        <p>Plays the chord &mdash; release to let it ring.</p>
+      </div>
+
+    </div>
+
+    <div class="quality-strip" id="qualityStrip"></div>
+    <p class="micro">Use both hands for two chords at once &mdash; a progression, or a chord with its own bass note. The grid on screen always shows exactly what you're about to play.</p>
+
+    <button id="startBtn">Start Camera &amp; Audio</button>
+    <div id="startError"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============================ DOM ============================ */
+  const video       = document.getElementById('cam');
+  const canvas      = document.getElementById('stage');
+  const ctx         = canvas.getContext('2d');
+  const startBtn    = document.getElementById('startBtn');
+  const stopBtn     = document.getElementById('stopBtn');
+  const startOverlay= document.getElementById('startOverlay');
+  const startError  = document.getElementById('startError');
+  const statusPill  = document.getElementById('statusPill');
+  const statusText  = document.getElementById('statusText');
+  const hintEl      = document.getElementById('hint');
+
+  const octaveSel  = document.getElementById('octaveSel');
+  const reverbRange= document.getElementById('reverbRange');
+  const reverbOut  = document.getElementById('reverbOut');
+  const volRange   = document.getElementById('volRange');
+  const volOut     = document.getElementById('volOut');
+
+  const lines = {
+    Left:  { el:document.getElementById('lineLeft'),  name:document.querySelector('#lineLeft .cname') },
+    Right: { el:document.getElementById('lineRight'), name:document.querySelector('#lineRight .cname') }
+  };
+
+  /* ============================ constants ============================ */
+  const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const QUALITIES = [
+    { name:'maj',  label:'Major',  suffix:'',     intervals:[0,4,7] },
+    { name:'maj7', label:'Maj 7',  suffix:'maj7', intervals:[0,4,7,11] },
+    { name:'dom7', label:'Dom 7',  suffix:'7',    intervals:[0,4,7,10] },
+    { name:'sus4', label:'Sus4',   suffix:'sus4', intervals:[0,5,7] },
+    { name:'min',  label:'Minor',  suffix:'m',    intervals:[0,3,7] },
+    { name:'min7', label:'Min 7',  suffix:'m7',   intervals:[0,3,7,10] },
+    { name:'dim',  label:'Dim',    suffix:'dim',  intervals:[0,3,6] },
+    { name:'aug',  label:'Aug',    suffix:'aug',  intervals:[0,4,8] }
+  ];
+  const ROOT_MIDI_BASE = 48; // C3
+  const ON_THRESH = 0.42, OFF_THRESH = 0.62;
+  const HAND_RGB = { Left:[53,240,255], Right:[255,63,192] };
+
+  function rowHue(r){ return 190 + (320-190) * (r/(QUALITIES.length-1)); }
+
+  /* populate the start-screen quality legend */
+  (function buildQualityStrip(){
+    const strip = document.getElementById('qualityStrip');
+    QUALITIES.forEach((q,r) => {
+      const chip = document.createElement('div');
+      chip.className = 'quality-chip';
+      const hue = rowHue(r);
+      chip.innerHTML = '<span class="dot" style="background:hsl('+hue+',80%,62%);color:hsl('+hue+',80%,62%)"></span>' + q.label;
+      strip.appendChild(chip);
+    });
+  })();
+
+  /* ============================ state ============================ */
+  let audioCtx, voiceBus, masterGain, dryGain, reverbSend, convolver, reverbReturn, sumBus, compressor;
+  let hands, camera;
+  let running = false;
+  let octaveShift = 0;
+
+  const voices = {};     // hand -> active chord voice
+  const gateOpen = {};   // hand -> bool
+  const smoothed = {};   // hand -> {x,y}
+  const missCount = {};  // hand -> frames since last seen
+  let particles = [];
+  let lastTime = performance.now();
+
+  /* ============================ helpers ============================ */
+  function midiToFreq(m){ return 440 * Math.pow(2, (m-69)/12); }
+  function clamp(v,a,b){ return Math.min(b, Math.max(a,v)); }
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+  function chordName(col,row){ return NOTE_NAMES[col] + QUALITIES[row].suffix; }
+
+  function makeImpulse(ctxRef, seconds, decay){
+    const rate = ctxRef.sampleRate;
+    const len = Math.floor(rate*seconds);
+    const impulse = ctxRef.createBuffer(2, len, rate);
+    for (let ch=0; ch<2; ch++){
+      const data = impulse.getChannelData(ch);
+      for (let i=0;i<len;i++) data[i] = (Math.random()*2-1) * Math.pow(1 - i/len, decay);
+    }
+    return impulse;
+  }
+
+  /* ============================ audio engine ============================ */
+  function initAudio(){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    voiceBus = audioCtx.createGain(); voiceBus.gain.value = 1;
+    masterGain = audioCtx.createGain(); masterGain.gain.value = parseFloat(volRange.value);
+    voiceBus.connect(masterGain);
+
+    dryGain = audioCtx.createGain(); dryGain.gain.value = 1;
+    masterGain.connect(dryGain);
+
+    reverbSend = audioCtx.createGain(); reverbSend.gain.value = parseFloat(reverbRange.value);
+    convolver = audioCtx.createConvolver(); convolver.buffer = makeImpulse(audioCtx, 2.6, 2.4);
+    reverbReturn = audioCtx.createGain(); reverbReturn.gain.value = 0.9;
+    masterGain.connect(reverbSend); reverbSend.connect(convolver); convolver.connect(reverbReturn);
+
+    sumBus = audioCtx.createGain(); sumBus.gain.value = 1;
+    dryGain.connect(sumBus); reverbReturn.connect(sumBus);
+
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -16; compressor.knee.value = 22;
+    compressor.ratio.value = 4; compressor.attack.value = 0.004; compressor.release.value = 0.25;
+    sumBus.connect(compressor);
+    compressor.connect(audioCtx.destination);
+  }
+
+  function buildChordVoice(col, row, pan, brightness){
+    const root = ROOT_MIDI_BASE + col + octaveShift*12;
+    const q = QUALITIES[row];
+    const now = audioCtx.currentTime;
+    const oscs = q.intervals.map((iv,i) => {
+      const o = audioCtx.createOscillator(); o.type='triangle';
+      o.frequency.value = midiToFreq(root+iv);
+      o.detune.value = (i - (q.intervals.length-1)/2) * 6;
+      return o;
+    });
+    const shimmer = audioCtx.createOscillator(); shimmer.type='sine';
+    shimmer.frequency.value = midiToFreq(root + q.intervals[q.intervals.length-1] + 12);
+    const shimmerGain = audioCtx.createGain(); shimmerGain.gain.value = 0.14;
+
+    const filter = audioCtx.createBiquadFilter(); filter.type='lowpass';
+    filter.frequency.value = 900 + brightness*4200; filter.Q.value = 1.0;
+    const env = audioCtx.createGain(); env.gain.value = 0;
+    let panner = null;
+    if (audioCtx.createStereoPanner){ panner = audioCtx.createStereoPanner(); panner.pan.value = pan; }
+
+    oscs.forEach(o => o.connect(filter));
+    shimmer.connect(shimmerGain); shimmerGain.connect(filter);
+    filter.connect(env);
+    if (panner){ env.connect(panner); panner.connect(voiceBus); } else { env.connect(voiceBus); }
+
+    const peak = 0.27, sustain = 0.17;
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(peak, now+0.05);
+    env.gain.linearRampToValueAtTime(sustain, now+0.05+0.25);
+    oscs.forEach(o => o.start(now)); shimmer.start(now);
+
+    return { oscs: oscs.concat([shimmer]), voiceOscCount: oscs.length, filter, env, panner, col, row };
+  }
+
+  function hardStopChord(hand){
+    const v = voices[hand]; if (!v) return;
+    try{
+      v.oscs.forEach(o => { o.stop(); o.disconnect(); });
+      v.filter.disconnect(); v.env.disconnect(); if (v.panner) v.panner.disconnect();
+    }catch(e){}
+    delete voices[hand];
+  }
+
+  function triggerChord(hand, col, row, pan, brightness){
+    if (voices[hand]) hardStopChord(hand);
+    voices[hand] = buildChordVoice(col, row, pan, brightness);
+  }
+
+  function updateChord(hand, col, row, pan, brightness){
+    const v = voices[hand]; if (!v) return;
+    if (v.row !== row){ triggerChord(hand, col, row, pan, brightness); return; }
+    const root = ROOT_MIDI_BASE + col + octaveShift*12;
+    const q = QUALITIES[row];
+    const now = audioCtx.currentTime;
+    q.intervals.forEach((iv,i) => { v.oscs[i].frequency.setTargetAtTime(midiToFreq(root+iv), now, 0.09); });
+    v.oscs[v.voiceOscCount].frequency.setTargetAtTime(midiToFreq(root + q.intervals[q.intervals.length-1] + 12), now, 0.09);
+    v.filter.frequency.setTargetAtTime(900 + brightness*4200, now, 0.08);
+    if (v.panner) v.panner.pan.setTargetAtTime(pan, now, 0.09);
+    v.col = col; v.row = row;
+  }
+
+  function releaseChord(hand){
+    const v = voices[hand]; if (!v) return;
+    const now = audioCtx.currentTime;
+    v.env.gain.cancelScheduledValues(now); v.env.gain.setValueAtTime(v.env.gain.value, now);
+    v.env.gain.exponentialRampToValueAtTime(0.0006, now+0.6);
+    v.oscs.forEach(o => { try{ o.stop(now+0.65); }catch(e){} });
+    v.oscs[0].onended = () => { try{ v.oscs.forEach(o=>o.disconnect()); v.filter.disconnect(); v.env.disconnect(); if(v.panner) v.panner.disconnect(); }catch(e){} };
+    delete voices[hand];
+  }
+
+  /* ============================ UI control bindings ============================ */
+  octaveSel.addEventListener('change', () => { octaveShift = parseInt(octaveSel.value, 10); });
+  reverbRange.addEventListener('input', () => {
+    reverbOut.textContent = Math.round(parseFloat(reverbRange.value)*100) + '%';
+    if (reverbSend) reverbSend.gain.setTargetAtTime(parseFloat(reverbRange.value), audioCtx.currentTime, 0.05);
+  });
+  volRange.addEventListener('input', () => {
+    volOut.textContent = Math.round(parseFloat(volRange.value)*100) + '%';
+    if (masterGain) masterGain.gain.setTargetAtTime(parseFloat(volRange.value), audioCtx.currentTime, 0.05);
+  });
+
+  function updateReadout(hand, gated, col, row){
+    const l = lines[hand]; if (!l) return;
+    if (col != null) l.name.textContent = chordName(col, row);
+    l.el.classList.toggle('gated', !!gated);
+  }
+
+  /* ============================ canvas sizing ============================ */
+  function resizeCanvas(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width  = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    canvas.style.width  = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  /* ============================ particles ============================ */
+  function spawnParticles(x, y, hue, n){
+    for (let i=0;i<n;i++){
+      const a = Math.random()*Math.PI*2;
+      const sp = 0.5 + Math.random()*1.8;
+      particles.push({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:1, decay:0.02+Math.random()*0.02, size:1.4+Math.random()*2.2, hue });
+    }
+  }
+  function updateAndDrawParticles(dt){
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    particles = particles.filter(p => p.life > 0);
+    for (const p of particles){
+      p.x += p.vx*dt*60; p.y += p.vy*dt*60;
+      p.vx *= 0.94; p.vy *= 0.94;
+      p.life -= p.decay;
+      const alpha = clamp(p.life,0,1);
+      ctx.beginPath();
+      ctx.fillStyle = `hsla(${p.hue}, 100%, ${55+alpha*20}%, ${alpha*0.85})`;
+      ctx.shadowColor = `hsla(${p.hue},100%,60%,${alpha})`;
+      ctx.shadowBlur = 10;
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ============================ drawing ============================ */
+  function drawVideoBackdrop(w,h){
+    if (!video.videoWidth) return;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.filter = 'grayscale(60%) brightness(0.5) contrast(1.15) saturate(1.3)';
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const scale = Math.max(w/vw, h/vh);
+    const dw = vw*scale, dh = vh*scale;
+    const dx = (w-dw)/2, dy = (h-dh)/2;
+    ctx.translate(w,0); ctx.scale(-1,1);
+    ctx.drawImage(video, w-dw-dx, dy, dw, dh);
+    ctx.restore();
+  }
+
+  function gridMetrics(w,h){
+    const gTop=86, gBottom=h-108, gLeft=54, gRight=w-18;
+    const cols=12, rows=QUALITIES.length;
+    return { gTop, gBottom, gLeft, gRight, cols, rows, cw:(gRight-gLeft)/cols, ch:(gBottom-gTop)/rows };
+  }
+
+  function roundRectPath(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  function drawChordGrid(w,h,cursors){
+    const g = gridMetrics(w,h);
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let r=0;r<g.rows;r++){
+      const hue = rowHue(r);
+      const y = g.gTop + r*g.ch;
+      ctx.font = '600 10px "Rajdhani", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = `hsla(${hue},70%,72%,0.5)`;
+      ctx.fillText(QUALITIES[r].label, g.gLeft-8, y+g.ch/2);
+      ctx.textAlign = 'center';
+      for (let c=0;c<g.cols;c++){
+        const x = g.gLeft + c*g.cw;
+        ctx.strokeStyle = `hsla(${hue},70%,60%,0.10)`;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x+1,y+1,g.cw-2,g.ch-2);
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.fillStyle = `hsla(${hue},55%,72%,0.28)`;
+        ctx.fillText(chordName(c,r), x+g.cw/2, y+g.ch/2);
+      }
+    }
+
+    cursors.forEach(cur => {
+      if (!cur) return;
+      const x = g.gLeft + cur.col*g.cw, y = g.gTop + cur.row*g.ch;
+      const rgb = HAND_RGB[cur.hand];
+      ctx.save();
+      ctx.shadowBlur = cur.isOpen ? 26 : 12;
+      ctx.shadowColor = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.9)`;
+      ctx.fillStyle = cur.isOpen ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.35)` : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.12)`;
+      ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.9)`;
+      ctx.lineWidth = cur.isOpen ? 2.5 : 1.5;
+      roundRectPath(x+2, y+2, g.cw-4, g.ch-4, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = (cur.isOpen ? '700 11px' : '600 10px') + ' "Rajdhani", sans-serif';
+      ctx.fillText(chordName(cur.col, cur.row), x+g.cw/2, y+g.ch/2);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  function drawHandMinimal(landmarks, w, h, isOpen, rgb){
+    const pt = (i) => ({ x:(1-landmarks[i].x)*w, y:landmarks[i].y*h });
+    const thumb = pt(4), index = pt(8);
+    ctx.save();
+    ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${isOpen?0.9:0.4})`;
+    ctx.lineWidth = isOpen ? 2.5 : 1.3;
+    ctx.beginPath(); ctx.moveTo(thumb.x,thumb.y); ctx.lineTo(index.x,index.y); ctx.stroke();
+    [thumb,index].forEach(p => {
+      ctx.beginPath();
+      ctx.fillStyle = isOpen ? '#ffffff' : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.9)`;
+      ctx.arc(p.x, p.y, isOpen?5:3.5, 0, Math.PI*2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  /* ============================ per-hand gesture processing ============================ */
+  function processHand(hand, landmarks, w, h){
+    const wrist = landmarks[0], midMcp = landmarks[9], thumb = landmarks[4], indexTip = landmarks[8];
+    const handScale = Math.max(0.03, dist(wrist, midMcp));
+    const ratio = dist(thumb, indexTip) / handScale;
+
+    const wasOpen = !!gateOpen[hand];
+    let isOpen = wasOpen;
+    if (!wasOpen && ratio < ON_THRESH) isOpen = true;
+    else if (wasOpen && ratio > OFF_THRESH) isOpen = false;
+    gateOpen[hand] = isOpen;
+
+    const rawX = 1 - ((thumb.x + indexTip.x)/2);
+    const rawY = 1 - ((thumb.y + indexTip.y)/2);
+    const prev = smoothed[hand] || { x:rawX, y:rawY };
+    const sx = lerp(prev.x, rawX, 0.3), sy = lerp(prev.y, rawY, 0.3);
+    smoothed[hand] = { x:sx, y:sy };
+
+    const col = clamp(Math.floor(sx*12), 0, 11);
+    const rowPos = (1-sy) * QUALITIES.length;
+    const row = clamp(Math.floor(rowPos), 0, QUALITIES.length-1);
+    const cellFrac = rowPos - row;
+    const brightness = clamp(1 - cellFrac, 0, 1);
+    const pan = clamp(sx*2-1, -1, 1);
+
+    if (isOpen && !wasOpen) triggerChord(hand, col, row, pan, brightness);
+    else if (isOpen && wasOpen) updateChord(hand, col, row, pan, brightness);
+    else if (!isOpen && wasOpen) releaseChord(hand);
+
+    if (isOpen){
+      const fx = (1-((thumb.x+indexTip.x)/2))*w, fy = ((thumb.y+indexTip.y)/2)*h;
+      spawnParticles(fx, fy, hand==='Left'?190:320, 2);
+    }
+
+    updateReadout(hand, isOpen, col, row);
+    return { hand, col, row, isOpen };
+  }
+
+  /* ============================ MediaPipe results ============================ */
+  function onResults(results){
+    const w = window.innerWidth, h = window.innerHeight;
+    const now = performance.now();
+    const dt = clamp((now - lastTime)/1000, 0, 0.05);
+    lastTime = now;
+
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle = '#05070b';
+    ctx.fillRect(0,0,w,h);
+    drawVideoBackdrop(w,h);
+
+    const seenHands = new Set();
+    const cursors = [];
+
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length){
+      results.multiHandLandmarks.forEach((landmarks, i) => {
+        const handedness = results.multiHandedness && results.multiHandedness[i];
+        const hand = handedness ? handedness.label : (i===0 ? 'Left' : 'Right');
+        seenHands.add(hand); missCount[hand] = 0;
+
+        const cur = processHand(hand, landmarks, w, h);
+        cursors.push(cur);
+        drawHandMinimal(landmarks, w, h, cur.isOpen, HAND_RGB[hand]);
+
+        const l = lines[hand]; if (l) l.el.classList.add('on');
+      });
+    }
+
+    ['Left','Right'].forEach(hand => {
+      if (!seenHands.has(hand)){
+        missCount[hand] = (missCount[hand]||0) + 1;
+        if (missCount[hand] === 7 && gateOpen[hand]) releaseChord(hand);
+        if (missCount[hand] > 10){ const l = lines[hand]; if (l) l.el.classList.remove('on'); }
+      }
+    });
+
+    drawChordGrid(w,h,cursors);
+    updateAndDrawParticles(dt);
+    if (!hintEl.classList.contains('show')) hintEl.classList.add('show');
+  }
+
+  /* ============================ start / stop ============================ */
+  async function start(){
+    startBtn.disabled = true;
+    startError.textContent = '';
+    setStatus('requesting permissions…', 'idle');
+
+    if (typeof Hands === 'undefined' || typeof Camera === 'undefined'){
+      startError.textContent = 'MediaPipe failed to load from the CDN (cdn.jsdelivr.net). If this page is running inside a sandboxed preview, save the file and open it directly in a browser tab.';
+      setStatus('mediapipe unavailable', 'err');
+      startBtn.disabled = false;
+      return;
+    }
+
+    try{
+      initAudio();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+      hands = new Hands({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.6
+      });
+      hands.onResults(onResults);
+
+      camera = new Camera(video, {
+        onFrame: async () => { await hands.send({ image: video }); },
+        width: 640,
+        height: 480
+      });
+      await camera.start();
+
+      running = true;
+      startOverlay.style.display = 'none';
+      setStatus('tracking', 'live');
+    } catch(err){
+      console.error(err);
+      startError.textContent = 'Could not start camera/audio: ' + (err && err.message ? err.message : err) + '. Check that camera permission is allowed for this page.';
+      setStatus('permission denied', 'err');
+      startBtn.disabled = false;
+    }
+  }
+
+  function stop(){
+    running = false;
+    Object.keys(voices).forEach(hardStopChord);
+    if (camera && camera.stop) camera.stop();
+    if (video.srcObject){
+      video.srcObject.getTracks().forEach(t => t.stop());
+      video.srcObject = null;
+    }
+    if (audioCtx) audioCtx.close();
+    setStatus('stopped', 'idle');
+    startOverlay.style.display = 'flex';
+    startBtn.disabled = false;
+    startError.textContent = '';
+    ['Left','Right'].forEach(hand => {
+      const l = lines[hand]; if (l) l.el.classList.remove('on','gated');
+      if (l) l.name.textContent = '–';
+    });
+    Object.keys(gateOpen).forEach(k => delete gateOpen[k]);
+    Object.keys(smoothed).forEach(k => delete smoothed[k]);
+    Object.keys(missCount).forEach(k => delete missCount[k]);
+    particles = [];
+  }
+
+  function setStatus(text, mode){
+    statusText.textContent = text;
+    statusPill.classList.remove('live','err');
+    if (mode === 'live') statusPill.classList.add('live');
+    if (mode === 'err') statusPill.classList.add('err');
+  }
+
+  startBtn.addEventListener('click', start);
+  stopBtn.addEventListener('click', stop);
+
+  // idle render so the stage isn't a dead black rect before start
+  (function idleRender(){
+    if (running) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle = '#05070b';
+    ctx.fillRect(0,0,w,h);
+    drawChordGrid(w,h,[]);
+    requestAnimationFrame(idleRender);
+  })();
+})();
+</script>
+</body>
+</html>
+
